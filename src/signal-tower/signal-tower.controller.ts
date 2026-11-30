@@ -4,9 +4,12 @@ import {
   Controller,
   Get,
   Header,
+  type MessageEvent,
   Options,
   Post,
+  Sse,
 } from '@nestjs/common';
+import { map, type Observable } from 'rxjs';
 import { SignalTowerService } from './signal-tower.service.js';
 import {
   ChangesSchema,
@@ -23,6 +26,12 @@ export class SignalTowerController {
   @Get()
   getState(): SignalTowerState {
     return this.signalTower.getState();
+  }
+
+  // Server side events send the current state
+  @Sse('events')
+  events(): Observable<MessageEvent> {
+    return this.signalTower.changes.pipe(map((state) => ({ data: state })));
   }
 
   @Post()

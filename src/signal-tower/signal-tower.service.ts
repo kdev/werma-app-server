@@ -4,8 +4,13 @@ import {
   type OnModuleDestroy,
   type OnModuleInit,
 } from '@nestjs/common';
+import { BehaviorSubject, distinctUntilChanged, type Observable } from 'rxjs';
 import { SerialQueue } from './serial-queue.js';
-import { INITIAL_STATE, type SignalTowerState } from './signal-tower.types.js';
+import {
+  COLORS,
+  INITIAL_STATE,
+  type SignalTowerState,
+} from './signal-tower.types.js';
 import {
   checkWriteReply,
   isReadReply,
@@ -15,12 +20,22 @@ import {
   toCommand,
 } from './werma-protocol.js';
 
+const isSameState = (a: SignalTowerState, b: SignalTowerState) =>
+  COLORS.every((color) => a[color] === b[color]);
+
 export const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS ?? 5000);
 
 @Injectable()
 export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SignalTowerService.name);
-  private state: SignalTowerState = { ...INITIAL_STATE };
+  private readonly state$ = new BehaviorSubject<SignalTowerState>({
+    ...INITIAL_STATE,
+  });
+
+  // Emits the current state on subscribe and again on every actual change,
+  readonly changes: Observable<SignalTowerState> = this.state$.pipe(
+    distinctUntilChanged(isSameState),
+  );
   private poller?: ReturnType<typeof setInterval>;
   private pollFailing = false;
 
@@ -36,17 +51,22 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy() {
     clearInterval(this.poller);
+    this.state$.complete(); // ends open subscriptions on shutdown
   }
 
   getState(): SignalTowerState {
-    return { ...this.state };
+    return { ...this.state$.value };
+  }
+
+  private setState(state: SignalTowerState) {
+    this.state$.next({ ...state });
   }
 
   update(changes: Partial<SignalTowerState>): Promise<SignalTowerState> {
     return this.queue.run(async (request) => {
-      const next = { ...this.state, ...changes };
+      const next = { ...this.state$.value, ...changes };
       checkWriteReply(await request(toCommand(next), isWriteReply));
-      this.state = next;
+      this.setState(next);
       return this.getState();
     });
   }
@@ -55,8 +75,10 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
   async poll(): Promise<void> {
     if (!this.queue.idle) return;
     try {
-      this.state = await this.queue.run(async (request) =>
-        parseReadReply(await request(READ_COMMAND, isReadReply)),
+      this.setState(
+        await this.queue.run(async (request) =>
+          parseReadReply(await request(READ_COMMAND, isReadReply)),
+        ),
       );
       if (this.pollFailing) this.logger.log('Device answers again');
       this.pollFailing = false;

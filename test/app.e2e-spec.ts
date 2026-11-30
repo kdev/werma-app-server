@@ -37,9 +37,43 @@ describe('/signal-tower (e2e)', () => {
     await vi.waitFor(() => expect(app.get(SerialQueue).idle).toBe(true));
   });
 
+  const openStreams: AbortController[] = [];
+
   afterEach(async () => {
+    openStreams.splice(0).forEach((stream) => stream.abort());
     await app.close();
   });
+
+  /** Connects to the SSE endpoint and returns the response plus a reader for the next event's data. */
+  const openEvents = async () => {
+    await app.listen(0);
+    const stream = new AbortController();
+    openStreams.push(stream);
+    const response = await fetch(`${await app.getUrl()}/signal-tower/events`, {
+      signal: stream.signal,
+    });
+    const reader = response
+      .body!.pipeThrough(new TextDecoderStream())
+      .getReader();
+    let buffer = '';
+    const nextEvent = async (): Promise<unknown> => {
+      while (!buffer.includes('\n\n')) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error('Event stream ended');
+        buffer += value;
+      }
+      const end = buffer.indexOf('\n\n');
+      const data = buffer
+        .slice(0, end)
+        .split('\n')
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice(5).trim())
+        .join('\n');
+      buffer = buffer.slice(end + 2);
+      return data ? JSON.parse(data) : nextEvent(); // skip comments/keep-alives
+    };
+    return { response, nextEvent };
+  };
 
   it('GET returns the current state', () =>
     request(app.getHttpServer())
@@ -128,6 +162,61 @@ describe('/signal-tower (e2e)', () => {
       .send({})
       .expect(400);
     expect(written).toEqual(['WR00000\r\n']); // initial state only
+  });
+
+  it('GET /events sends the current state right after connecting', async () => {
+    const { response, nextEvent } = await openEvents();
+    expect(response.headers.get('content-type')).toMatch(/text\/event-stream/);
+    expect(await nextEvent()).toEqual({
+      red: 'off',
+      yellow: 'off',
+      green: 'off',
+    });
+  });
+
+  it('GET /events pushes changes from POST and from polling', async () => {
+    const { nextEvent } = await openEvents();
+    await nextEvent(); // initial state
+
+    await request(app.getHttpServer())
+      .post('/signal-tower')
+      .send({ red: 'on' })
+      .expect(201);
+    expect(await nextEvent()).toEqual({
+      red: 'on',
+      yellow: 'off',
+      green: 'off',
+    });
+
+    device.digits = '20100'; // changed directly at the device
+    await app.get(SignalTowerService).poll();
+    expect(await nextEvent()).toEqual({
+      red: 'on',
+      yellow: 'off',
+      green: 'blink',
+    });
+  });
+
+  it('GET /events sends nothing for a rejected POST', async () => {
+    const { nextEvent } = await openEvents();
+    await nextEvent(); // initial state
+
+    device.failure = 'error';
+    await request(app.getHttpServer())
+      .post('/signal-tower')
+      .send({ red: 'on' })
+      .expect(502);
+    device.failure = 'none';
+    await request(app.getHttpServer())
+      .post('/signal-tower')
+      .send({ yellow: 'on' })
+      .expect(201);
+    // the next event is the successful change, not the rejected one
+    expect(await nextEvent()).toEqual({
+      red: 'off',
+      yellow: 'on',
+      green: 'off',
+    });
   });
 
   it('OPTIONS lists the possible colors and modes', () =>
