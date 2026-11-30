@@ -17,6 +17,8 @@ describe('/signal-tower (e2e)', () => {
   let written: string[];
 
   beforeEach(async () => {
+    // don't pick up a local config.yaml (it would ask real Gatus instances)
+    vi.stubEnv('CONFIG_FILE', 'does-not-exist.yaml');
     device = new DeviceSimulator();
     written = [];
     const write = device.write.bind(device);
@@ -44,6 +46,7 @@ describe('/signal-tower (e2e)', () => {
   afterEach(async () => {
     openStreams.splice(0).forEach((stream) => stream.abort());
     await app.close();
+    vi.unstubAllEnvs();
   });
 
   /** Connects to the SSE endpoint and returns the response plus a reader for the next event's data. */
@@ -230,6 +233,14 @@ describe('/signal-tower (e2e)', () => {
       })
       .expect('Allow', 'GET, POST, OPTIONS'));
 
+  it('GET /gatus reports Gatus control as off without a config', () =>
+    request(app.getHttpServer())
+      .get('/gatus')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({ enabled: false, lastCheck: null, pausedUntil: null }),
+      ));
+
   it('GET /openapi.json describes the API', async () => {
     const { body } = await request(app.getHttpServer())
       .get('/openapi.json')
@@ -237,6 +248,7 @@ describe('/signal-tower (e2e)', () => {
     expect(Object.keys(body.paths)).toEqual([
       '/signal-tower',
       '/signal-tower/events',
+      '/gatus',
     ]);
     expect(Object.keys(body.components.schemas)).toEqual(
       expect.arrayContaining(['SignalTowerState', 'Changes', 'Mode']),
