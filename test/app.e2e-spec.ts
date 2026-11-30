@@ -3,6 +3,7 @@ import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { setupOpenApi } from './../src/openapi.js';
 import { DeviceSimulator } from './../src/signal-tower/device-simulator.js';
 import {
   SERIAL_PORT,
@@ -32,6 +33,7 @@ describe('/signal-tower (e2e)', () => {
 
     app = moduleFixture.createNestApplication();
     app.useGlobalPipes(new StandardSchemaValidationPipe()); // like main.ts
+    setupOpenApi(app);
     await app.init();
     // let the initial write on startup finish before each test
     await vi.waitFor(() => expect(app.get(SerialQueue).idle).toBe(true));
@@ -227,4 +229,17 @@ describe('/signal-tower (e2e)', () => {
         modes: ['off', 'on', 'blink', 'blink-alternate'],
       })
       .expect('Allow', 'GET, POST, OPTIONS'));
+
+  it('GET /openapi.json describes the API', async () => {
+    const { body } = await request(app.getHttpServer())
+      .get('/openapi.json')
+      .expect(200);
+    expect(Object.keys(body.paths)).toEqual([
+      '/signal-tower',
+      '/signal-tower/events',
+    ]);
+    expect(Object.keys(body.components.schemas)).toEqual(
+      expect.arrayContaining(['SignalTowerState', 'Changes', 'Mode']),
+    );
+  });
 });
