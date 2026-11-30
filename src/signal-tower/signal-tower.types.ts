@@ -15,9 +15,11 @@ export const MODES = ModeSchema.options;
 export type Color = z.infer<typeof ColorSchema>;
 export type Mode = z.infer<typeof ModeSchema>;
 
-// An object (not a record) so the colors show up as named, required keys.
+const perColor = <T>(value: T) =>
+  Object.fromEntries(COLORS.map((color) => [color, value])) as Record<Color, T>;
+
 export const SignalTowerStateSchema = z
-  .object({ red: ModeSchema, yellow: ModeSchema, green: ModeSchema })
+  .object(perColor(ModeSchema))
   .meta({ id: 'SignalTowerState' });
 export type SignalTowerState = z.infer<typeof SignalTowerStateSchema>;
 
@@ -45,8 +47,4 @@ export const ErrorResponseSchema = z
   })
   .meta({ id: 'ErrorResponse' });
 
-export const INITIAL_STATE: SignalTowerState = {
-  red: 'off',
-  yellow: 'off',
-  green: 'off',
-};
+export const INITIAL_STATE: SignalTowerState = perColor('off');
