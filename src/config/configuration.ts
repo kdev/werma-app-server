@@ -1,0 +1,55 @@
+import { readFileSync } from 'node:fs';
+import { parse } from 'yaml';
+import { z } from 'zod';
+import { GatusConfigSchema } from '../gatus/gatus-config.js';
+
+// Shape of config.yaml. Every section is optional; a missing section turns its feature off.
+export const AppConfigSchema = z.strictObject({
+  gatus: GatusConfigSchema.optional(),
+});
+export type AppConfig = z.infer<typeof AppConfigSchema>;
+
+// Read on each load, so tests can point it elsewhere.
+const configFile = () => process.env.CONFIG_FILE ?? 'config.yaml';
+
+// Replaces `${VAR}` in every string value with the environment variable.
+export const substituteEnv = (value: unknown, env = process.env): unknown => {
+  if (typeof value === 'string') {
+    return value.replace(/\$\{(\w+)\}/g, (_, name: string) => {
+      const replacement = env[name];
+      if (replacement === undefined) {
+        throw new Error(`Environment variable ${name} is not set`);
+      }
+      return replacement;
+    });
+  }
+  if (Array.isArray(value)) return value.map((item) => substituteEnv(item, env));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, substituteEnv(item, env)]),
+    );
+  }
+  return value;
+};
+
+// Parses and validates the YAML text
+export const parseConfiguration = (text: string, env = process.env): AppConfig => {
+  const result = AppConfigSchema.safeParse(substituteEnv(parse(text) ?? {}, env));
+  if (!result.success) {
+    throw new Error(`Invalid ${configFile()}:\n${z.prettifyError(result.error)}`);
+  }
+  return result.data;
+};
+
+export const loadConfiguration = (path = configFile(), env = process.env): AppConfig => {
+  let text: string;
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw error;
+  }
+  return parseConfiguration(text, env);
+};
+
+export default (): AppConfig => loadConfiguration();
