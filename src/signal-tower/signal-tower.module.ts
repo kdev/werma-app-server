@@ -1,0 +1,29 @@
+import { Logger, Module } from '@nestjs/common';
+import { ReadlineParser, SerialPort } from 'serialport';
+import { SERIAL_PORT, SerialQueue, type SerialLine } from './serial-queue.js';
+import { SignalTowerController } from './signal-tower.controller.js';
+import { SignalTowerService } from './signal-tower.service.js';
+import { BAUD_RATE } from './werma-protocol.js';
+
+const openSerialPort = (): SerialLine => {
+  const path = process.env.SERIAL_PORT ?? 'COM5';
+  const port = new SerialPort({ path, baudRate: BAUD_RATE });
+  port.on('error', (error) =>
+    new Logger('SerialPort').error(`${path}: ${error.message}`),
+  );
+  const lines = port.pipe(new ReadlineParser({ delimiter: '\n' }));
+  return {
+    write: (data) => port.write(data),
+    onLine: (listener) => lines.on('data', listener),
+  };
+};
+
+@Module({
+  controllers: [SignalTowerController],
+  providers: [
+    SignalTowerService,
+    SerialQueue,
+    { provide: SERIAL_PORT, useFactory: openSerialPort },
+  ],
+})
+export class SignalTowerModule {}
