@@ -1,5 +1,6 @@
 import { Logger, Module } from '@nestjs/common';
 import { ReadlineParser, SerialPort } from 'serialport';
+import { DeviceSimulator } from './device-simulator.js';
 import { SERIAL_PORT, SerialQueue, type SerialLine } from './serial-queue.js';
 import { SignalTowerController } from './signal-tower.controller.js';
 import { SignalTowerService } from './signal-tower.service.js';
@@ -7,6 +8,13 @@ import { BAUD_RATE } from './werma-protocol.js';
 
 const openSerialPort = (): SerialLine => {
   const path = process.env.SERIAL_PORT ?? 'COM5';
+  if (path === 'simulator') {
+    const simulator = DeviceSimulator.fromEnv();
+    new Logger('SerialPort').warn(
+      `Using the device simulator (failure: ${simulator.failure}, latency: ${simulator.latencyMs} ms)`,
+    );
+    return simulator;
+  }
   const port = new SerialPort({ path, baudRate: BAUD_RATE });
   port.on('error', (error) =>
     new Logger('SerialPort').error(`${path}: ${error.message}`),

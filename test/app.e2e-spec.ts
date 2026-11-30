@@ -1,39 +1,28 @@
 import { Test } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
-import { SERIAL_PORT } from './../src/signal-tower/serial-queue.js';
+import { DeviceSimulator } from './../src/signal-tower/device-simulator.js';
+import {
+  SERIAL_PORT,
+  SerialQueue,
+} from './../src/signal-tower/serial-queue.js';
 import { SignalTowerService } from './../src/signal-tower/signal-tower.service.js';
-
-/** Answers like the real device: "OK" to WR, the current digits to RD. */
-const createFakeDevice = () => {
-  const device = {
-    written: [] as string[],
-    digits: '00000',
-    rejectWrites: false,
-    listener: (_line: string) => {},
-    write(data: string) {
-      device.written.push(data);
-      const command = data.trim();
-      queueMicrotask(() => {
-        if (command === 'RD') return device.listener(`${device.digits}\r`);
-        if (device.rejectWrites) return device.listener('Command Error\r');
-        device.digits = command.slice(2);
-        device.listener('OK\r');
-      });
-    },
-    onLine: (listener: (line: string) => void) => (device.listener = listener),
-  };
-  return device;
-};
 
 describe('/signal-tower (e2e)', () => {
   let app: INestApplication<App>;
-  let device: ReturnType<typeof createFakeDevice>;
+  let device: DeviceSimulator;
+  let written: string[];
 
   beforeEach(async () => {
-    device = createFakeDevice();
+    device = new DeviceSimulator();
+    written = [];
+    const write = device.write.bind(device);
+    device.write = (data) => {
+      written.push(data);
+      write(data);
+    };
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
     })
@@ -42,7 +31,10 @@ describe('/signal-tower (e2e)', () => {
       .compile();
 
     app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new StandardSchemaValidationPipe()); // like main.ts
     await app.init();
+    // let the initial write on startup finish before each test
+    await vi.waitFor(() => expect(app.get(SerialQueue).idle).toBe(true));
   });
 
   afterEach(async () => {
@@ -61,11 +53,11 @@ describe('/signal-tower (e2e)', () => {
       .expect(201, { red: 'on', yellow: 'off', green: 'blink' });
 
     // initial state on startup, then the full new state
-    expect(device.written).toEqual(['WR00000\r\n', 'WR20100\r\n']);
+    expect(written).toEqual(['WR00000\r\n', 'WR20100\r\n']);
   });
 
   it('POST answers 502 and keeps the state when the device rejects the command', async () => {
-    device.rejectWrites = true;
+    device.failure = 'error';
     await request(app.getHttpServer())
       .post('/signal-tower')
       .send({ red: 'on' })
@@ -75,11 +67,38 @@ describe('/signal-tower (e2e)', () => {
       .expect(200, { red: 'off', yellow: 'off', green: 'off' });
   });
 
+  it('POST answers 502 when the device does not answer', async () => {
+    device.failure = 'timeout';
+    const { body } = await request(app.getHttpServer())
+      .post('/signal-tower')
+      .send({ red: 'on' })
+      .expect(502);
+    expect(body.message).toMatch(/No answer/);
+
+    device.failure = 'none'; // the device recovers, the next request works again
+    await request(app.getHttpServer())
+      .post('/signal-tower')
+      .send({ red: 'on' })
+      .expect(201, { red: 'on', yellow: 'off', green: 'off' });
+  });
+
+  it('polling keeps the last known state while the device fails', async () => {
+    const service = app.get(SignalTowerService);
+    await service.update({ green: 'on' });
+    device.failure = 'error';
+    await service.poll();
+    expect(service.getState()).toEqual({
+      red: 'off',
+      yellow: 'off',
+      green: 'on',
+    });
+  });
+
   it('polling takes over the state the device reports', async () => {
     device.digits = '03100'; // e.g. changed by someone else
     await app.get(SignalTowerService).poll();
 
-    expect(device.written).toContain('RD\r\n');
+    expect(written).toContain('RD\r\n');
     await request(app.getHttpServer())
       .get('/signal-tower')
       .expect(200, { red: 'on', yellow: 'blink-alternate', green: 'off' });
@@ -91,7 +110,7 @@ describe('/signal-tower (e2e)', () => {
     await service.poll();
     await update;
 
-    expect(device.written).not.toContain('RD\r\n');
+    expect(written).not.toContain('RD\r\n');
   });
 
   it('POST rejects unknown colors and modes', async () => {
@@ -108,7 +127,7 @@ describe('/signal-tower (e2e)', () => {
       .post('/signal-tower')
       .send({})
       .expect(400);
-    expect(device.written).toEqual(['WR00000\r\n']); // initial state only
+    expect(written).toEqual(['WR00000\r\n']); // initial state only
   });
 
   it('OPTIONS lists the possible colors and modes', () =>
