@@ -44,10 +44,31 @@ describe('SignalTowerService.changes', () => {
     expect(seen).toEqual([OFF]);
   });
 
-  it('completes on shutdown', () => {
+  it('switches the lamp off and completes on shutdown', async () => {
+    await service.update({ red: 'on', green: 'blink' });
     let completed = false;
     service.changes.subscribe({ complete: () => (completed = true) });
-    service.onModuleDestroy();
+    await service.onModuleDestroy();
+    expect(device.digits).toBe('00000');
     expect(completed).toBe(true);
+    await expect(service.update({ red: 'on' })).rejects.toThrow(/shutting down/);
+  });
+
+  it('still completes on shutdown when switching off fails', async () => {
+    device.failure = 'error';
+    let completed = false;
+    service.changes.subscribe({ complete: () => (completed = true) });
+    await service.onModuleDestroy();
+    expect(completed).toBe(true);
+  });
+
+  it('only counts API updates as manual changes', async () => {
+    service.onModuleInit(); // writes the initial state
+    await vi.waitFor(() => expect(device.digits).toBe('00000'));
+    await service.update({ red: 'on' }, 'auto');
+    expect(service.lastManualChangeAt).toBeUndefined();
+    await service.update({ red: 'off' });
+    expect(service.lastManualChangeAt).toBeInstanceOf(Date);
+    await service.onModuleDestroy();
   });
 });

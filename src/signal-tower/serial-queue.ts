@@ -1,10 +1,15 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  type OnApplicationShutdown,
+} from '@nestjs/common';
 
 export const SERIAL_PORT = Symbol('SERIAL_PORT');
 
 export interface SerialLine {
   write(data: string): unknown;
   onLine(listener: (line: string) => void): void;
+  close?(): Promise<void>;
 }
 
 export type Request = (
@@ -16,7 +21,7 @@ export const REPLY_TIMEOUT_MS = 1000;
 
 // Serializes all access to the device: tasks can only be started after the previous have finished
 @Injectable()
-export class SerialQueue {
+export class SerialQueue implements OnApplicationShutdown {
   private tail: Promise<unknown> = Promise.resolve();
   private pending = 0;
   private waiting?: {
@@ -30,6 +35,12 @@ export class SerialQueue {
       // Lines nobody waits for (echoes, late answers after a timeout) are dropped.
       if (this.waiting?.isReply(line)) this.waiting.resolve(line);
     });
+  }
+
+  // Runs after every onModuleDestroy hook, so the final "off" write is already done.
+  async onApplicationShutdown() {
+    await this.tail;
+    await this.port.close?.();
   }
 
   // True when no task is running or waiting.

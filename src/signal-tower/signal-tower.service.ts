@@ -20,7 +20,7 @@ import {
   toCommand,
 } from './werma-protocol.js';
 
-const isSameState = (a: SignalTowerState, b: SignalTowerState) =>
+export const isSameState = (a: SignalTowerState, b: SignalTowerState) =>
   COLORS.every((color) => a[color] === b[color]);
 
 export const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS ?? 5000);
@@ -38,19 +38,29 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
   );
   private poller?: ReturnType<typeof setInterval>;
   private pollFailing = false;
+  private lastManualChange?: Date;
+  private shuttingDown = false;
 
   constructor(private readonly queue: SerialQueue) {}
 
   onModuleInit() {
     // Set the initial state to match the expected initial state.
-    this.update(INITIAL_STATE).catch((error: Error) =>
+    this.update(INITIAL_STATE, 'auto').catch((error: Error) =>
       this.logger.error(`Initial write failed: ${error.message}`),
     );
     this.poller = setInterval(() => void this.poll(), POLL_INTERVAL_MS);
   }
 
-  onModuleDestroy() {
+  // Switches the lamp off before the app exits
+  async onModuleDestroy() {
     clearInterval(this.poller);
+    try {
+      await this.update(INITIAL_STATE, 'auto');
+      this.logger.log('Signal tower switched off');
+    } catch (error) {
+      this.logger.error(`Switching off failed: ${(error as Error).message}`);
+    }
+    this.shuttingDown = true;
     this.state$.complete(); // ends open subscriptions on shutdown
   }
 
@@ -62,11 +72,23 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
     this.state$.next({ ...state });
   }
 
-  update(changes: Partial<SignalTowerState>): Promise<SignalTowerState> {
+  get lastManualChangeAt(): Date | undefined {
+    return this.lastManualChange;
+  }
+
+  // source: 'auto' is for automation
+  update(
+    changes: Partial<SignalTowerState>,
+    source: 'manual' | 'auto' = 'manual',
+  ): Promise<SignalTowerState> {
+    if (this.shuttingDown) {
+      return Promise.reject(new Error('Signal tower is shutting down'));
+    }
     return this.queue.run(async (request) => {
       const next = { ...this.state$.value, ...changes };
       checkWriteReply(await request(toCommand(next), isWriteReply));
       this.setState(next);
+      if (source === 'manual') this.lastManualChange = new Date();
       return this.getState();
     });
   }

@@ -23,6 +23,11 @@ const openSerialPort = (): SerialLine => {
   return {
     write: (data) => port.write(data),
     onLine: (listener) => lines.on('data', listener),
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        if (!port.isOpen) return resolve();
+        port.close((error) => (error ? reject(error) : resolve()));
+      }),
   };
 };
 
@@ -33,5 +38,6 @@ const openSerialPort = (): SerialLine => {
     SerialQueue,
     { provide: SERIAL_PORT, useFactory: openSerialPort },
   ],
+  exports: [SignalTowerService],
 })
 export class SignalTowerModule {}
