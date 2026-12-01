@@ -77,3 +77,38 @@ describe('SignalTowerService.changes', () => {
     await service.onModuleDestroy();
   });
 });
+
+describe('SignalTowerService polling', () => {
+  let service: SignalTowerService;
+  let poll: ReturnType<typeof vi.fn<SignalTowerService['poll']>>;
+
+  beforeEach(() => {
+    // only the interval is faked; the simulator still answers via real setTimeout
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    service = new SignalTowerService(
+      new SerialQueue(new DeviceSimulator()),
+      new ConfigService(parseConfiguration('signalTower: { pollIntervalSeconds: 2 }')),
+    );
+    poll = vi.fn<SignalTowerService['poll']>().mockResolvedValue();
+    service.poll = poll;
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('polls every pollIntervalSeconds, converted to milliseconds', () => {
+    service.onModuleInit();
+    vi.advanceTimersByTime(1999);
+    expect(poll).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(poll).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(2000);
+    expect(poll).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops polling on shutdown', async () => {
+    service.onModuleInit();
+    await service.onModuleDestroy();
+    vi.advanceTimersByTime(10_000);
+    expect(poll).not.toHaveBeenCalled();
+  });
+});

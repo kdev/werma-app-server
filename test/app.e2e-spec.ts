@@ -1,8 +1,17 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import type { UpCount } from './../src/gatus/gatus-client.js';
+import {
+  GATUS_FETCH,
+  GatusMonitorService,
+  type GatusFetch,
+} from './../src/gatus/gatus-monitor.service.js';
 import { setupOpenApi } from './../src/openapi.js';
 import { DeviceSimulator } from './../src/signal-tower/device-simulator.js';
 import {
@@ -253,5 +262,90 @@ describe('/signal-tower (e2e)', () => {
     expect(Object.keys(body.components.schemas)).toEqual(
       expect.arrayContaining(['SignalTowerState', 'Changes', 'Mode']),
     );
+  });
+});
+
+describe('/gatus with an active config (e2e)', () => {
+  let app: INestApplication<App>;
+  let device: DeviceSimulator;
+  let count: UpCount;
+
+  beforeEach(async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'e2e-config-'));
+    const file = join(dir, 'config.yaml');
+    await writeFile(
+      file,
+      `
+statusPages:
+  gatus:
+    manualPauseMinutes: 10
+    instances:
+      - name: home
+        url: http://gatus.invalid
+    thresholds:
+      - minPercent: 100
+        state: { green: on }
+      - minPercent: 0
+        state: { red: blink }
+    onError:
+      state: { yellow: on }
+`,
+    );
+    vi.stubEnv('CONFIG_FILE', file);
+    device = new DeviceSimulator();
+    count = { up: 2, total: 2 };
+    const fetchCount = vi.fn<GatusFetch>(() => Promise.resolve(count));
+
+    const moduleFixture = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(SERIAL_PORT)
+      .useValue(device)
+      .overrideProvider(GATUS_FETCH)
+      .useValue(fetchCount)
+      .compile();
+    app = moduleFixture.createNestApplication();
+    app.useGlobalPipes(new StandardSchemaValidationPipe());
+    await app.init();
+    // the check on startup has run and its write is done
+    await vi.waitFor(() => {
+      expect(app.get(GatusMonitorService).getStatus().lastCheck).not.toBeNull();
+      expect(app.get(SerialQueue).idle).toBe(true);
+    });
+  });
+
+  afterEach(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  it('GET /gatus reports the last check and the lamp follows the matching rule', async () => {
+    await request(app.getHttpServer())
+      .get('/gatus')
+      .expect(200)
+      .expect(({ body }) =>
+        expect(body).toMatchObject({
+          enabled: true,
+          up: 2,
+          total: 2,
+          percent: 100,
+          matched: 100,
+          errors: [],
+          pausedUntil: null,
+        }),
+      );
+    expect(device.digits).toBe('10000'); // green on
+  });
+
+  it('a manual POST pauses Gatus control', async () => {
+    await request(app.getHttpServer()).post('/signal-tower').send({ red: 'on' }).expect(201);
+
+    count = { up: 0, total: 2 }; // would switch to red blink
+    await app.get(GatusMonitorService).check();
+
+    await request(app.getHttpServer())
+      .get('/signal-tower')
+      .expect(200, { red: 'on', yellow: 'off', green: 'on' });
+    const { body } = await request(app.getHttpServer()).get('/gatus').expect(200);
+    expect(body.matched).toBe(0); // still checked, just not applied
+    expect(Date.parse(body.pausedUntil)).toBeGreaterThan(Date.now());
   });
 });

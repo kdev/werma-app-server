@@ -59,3 +59,31 @@ describe('SerialQueue', () => {
     await expect(next).resolves.toBe('answer B');
   });
 });
+
+describe('SerialQueue shutdown', () => {
+  it('closes the port only after the running and queued tasks are done', async () => {
+    const events: string[] = [];
+    const port = Object.assign(createPort(), {
+      close: vi.fn(async () => void events.push('close')),
+    });
+    const queue = new SerialQueue(port);
+
+    const off = queue.run(async (request) => {
+      const reply = await request('WR00000', any);
+      events.push(`reply ${reply}`);
+    });
+    await Promise.resolve();
+    const shutdown = queue.onApplicationShutdown();
+    await Promise.resolve();
+    expect(port.close).not.toHaveBeenCalled(); // still waiting for the answer
+
+    port.listener('OK');
+    await off;
+    await shutdown;
+    expect(events).toEqual(['reply OK', 'close']);
+  });
+
+  it('works with a port that cannot be closed', async () => {
+    await expect(new SerialQueue(createPort()).onApplicationShutdown()).resolves.toBeUndefined();
+  });
+});

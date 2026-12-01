@@ -8,7 +8,7 @@ import { SignalTowerController } from './signal-tower.controller.js';
 import { SignalTowerService } from './signal-tower.service.js';
 import { BAUD_RATE } from './werma-protocol.js';
 
-const openSerialPort = (configService: ConfigService<AppConfig, true>): SerialLine => {
+export const openSerialPort = (configService: ConfigService<AppConfig, true>): SerialLine => {
   const { serialPort: path, simulator: options } = configService.get('signalTower', {
     infer: true,
   });

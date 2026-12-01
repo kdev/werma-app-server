@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { parseConfiguration } from '../config/configuration.js';
 import { DeviceSimulator } from '../signal-tower/device-simulator.js';
@@ -42,7 +43,10 @@ describe('GatusMonitorService', () => {
     monitor = new GatusMonitorService(new ConfigService({ statusPages: { gatus: config } }), fetchCount, signalTower);
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it('applies the rule for the share across all instances', async () => {
     await monitor.check(); // 7 of 8 = 87.5 %
@@ -105,5 +109,77 @@ describe('GatusMonitorService', () => {
     await idle.check();
     expect(fetchCount).not.toHaveBeenCalled();
     expect(idle.getStatus().enabled).toBe(false);
+  });
+
+  it('passes requestTimeoutSeconds to every request in milliseconds', async () => {
+    await monitor.check();
+    expect(fetchCount).toHaveBeenCalledWith(config.instances[0], 5000);
+    expect(fetchCount).toHaveBeenCalledWith(config.instances[1], 5000);
+  });
+
+  it('does not start a second check while one is still running', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    fetchCount.mockImplementation(async () => {
+      await gate;
+      return { up: 1, total: 1 };
+    });
+
+    const first = monitor.check();
+    await monitor.check(); // returns at once, the first one is still waiting
+    expect(fetchCount).toHaveBeenCalledTimes(2); // 2 instances, asked once
+
+    release();
+    await first;
+    await monitor.check(); // the flag is cleared again
+    expect(fetchCount).toHaveBeenCalledTimes(4);
+  });
+
+  it('logs a failed switch and carries on with the next check', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+    const update = vi
+      .spyOn(signalTower, 'update')
+      .mockRejectedValueOnce(new Error('device gone'));
+
+    await expect(monitor.check()).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith('Could not switch the lamp: device gone');
+    expect(signalTower.getState().yellow).toBe('off');
+
+    await monitor.check();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(signalTower.getState().yellow).toBe('on');
+  });
+
+  it('logs a result only when it changes', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+
+    await monitor.check();
+    await monitor.check();
+    expect(log).toHaveBeenCalledTimes(1);
+
+    counts.b = new Error('b: HTTP 502');
+    await monitor.check();
+    await monitor.check();
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    counts.b = { up: 4, total: 4 };
+    await monitor.check();
+    expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks right on start, then every pollIntervalSeconds until shutdown', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    const check = vi.spyOn(monitor, 'check').mockResolvedValue();
+
+    monitor.onModuleInit();
+    expect(check).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(30_000);
+    expect(check).toHaveBeenCalledTimes(2);
+
+    monitor.onModuleDestroy();
+    vi.advanceTimersByTime(60_000);
+    expect(check).toHaveBeenCalledTimes(2);
   });
 });

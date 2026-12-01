@@ -1,7 +1,7 @@
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfiguration, parseConfiguration } from './configuration.js';
+import { loadConfiguration, parseConfiguration, substituteEnv } from './configuration.js';
 
 const valid = `
 statusPages:
@@ -62,6 +62,10 @@ signalTower:
     expect(() => parseConfiguration(`# \${UNSET}\n${valid}`, { TOKEN: 'x' })).not.toThrow();
   });
 
+  it('fails with a readable message on broken YAML', () => {
+    expect(() => parseConfiguration('server: [port: 1')).toThrow(/flow sequence|Missing/i);
+  });
+
   it('fails on a missing environment variable', () => {
     expect(() => parseConfiguration(valid, {})).toThrow('TOKEN is not set');
   });
@@ -113,9 +117,35 @@ describe('loadConfiguration', () => {
     expect(loadConfiguration('does-not-exist.yaml')).toEqual(parseConfiguration(''));
   });
 
+  it('throws read errors other than a missing file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'config-'));
+    expect(() => loadConfiguration(dir)).toThrow(/EISDIR/);
+  });
+
   it('loads a file', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'config-')), 'config.yaml');
     await writeFile(path, valid);
     expect(loadConfiguration(path, { TOKEN: 'x' }).statusPages?.gatus?.instances).toHaveLength(1);
+  });
+});
+
+describe('substituteEnv', () => {
+  it('replaces ${VAR} in nested objects and arrays and leaves other values alone', () => {
+    const input = {
+      list: ['${A}', { deep: ['x-${B}-y'] }],
+      number: 1,
+      flag: true,
+      empty: null,
+    };
+    expect(substituteEnv(input, { A: 'a', B: 'b' })).toEqual({
+      list: ['a', { deep: ['x-b-y'] }],
+      number: 1,
+      flag: true,
+      empty: null,
+    });
+  });
+
+  it('replaces several variables in one string', () => {
+    expect(substituteEnv('${A}:${B}', { A: 'user', B: 'pass' })).toBe('user:pass');
   });
 });
