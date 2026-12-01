@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SignalTowerStateSchema } from '../signal-tower/signal-tower.types.js';
 
 export const GatusStatusSchema = z
   .object({
@@ -11,6 +12,9 @@ export const GatusStatusSchema = z
       .union([z.number(), z.literal('error')])
       .nullable()
       .meta({ description: 'minPercent of the matching threshold, or "error" for onError' }),
+    state: SignalTowerStateSchema.nullable().meta({
+      description: 'Lamp state from the config for the matched rule or onError, null before the first check',
+    }),
     errors: z.array(z.string()),
     pausedUntil: z.iso
       .datetime()

@@ -247,7 +247,12 @@ describe('/signal-tower (e2e)', () => {
       .get('/gatus')
       .expect(200)
       .expect(({ body }) =>
-        expect(body).toMatchObject({ enabled: false, lastCheck: null, pausedUntil: null }),
+        expect(body).toMatchObject({
+          enabled: false,
+          lastCheck: null,
+          state: null,
+          pausedUntil: null,
+        }),
       ));
 
   it('GET /openapi.json describes the API', async () => {
@@ -328,6 +333,7 @@ statusPages:
           total: 2,
           percent: 100,
           matched: 100,
+          state: { red: 'off', yellow: 'off', green: 'on' },
           errors: [],
           pausedUntil: null,
         }),
@@ -346,6 +352,7 @@ statusPages:
       .expect(200, { red: 'on', yellow: 'off', green: 'on' });
     const { body } = await request(app.getHttpServer()).get('/gatus').expect(200);
     expect(body.matched).toBe(0); // still checked, just not applied
+    expect(body.state).toEqual({ red: 'blink', yellow: 'off', green: 'off' });
     expect(Date.parse(body.pausedUntil)).toBeGreaterThan(Date.now());
   });
 });

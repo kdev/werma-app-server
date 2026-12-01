@@ -33,6 +33,7 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
     total: 0,
     percent: null,
     matched: null,
+    state: null,
     errors: [],
   };
 
@@ -66,6 +67,7 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
     return {
       enabled: this.config !== null,
       ...this.status,
+      state: this.status.state && { ...this.status.state },
       errors: [...this.status.errors],
       pausedUntil: pausedUntil?.toISOString() ?? null,
     };
@@ -111,7 +113,15 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
       errors.length > 0 || percent === null ? null : pickThreshold(percent, config.thresholds);
     const matched = rule ? rule.minPercent : 'error';
     const target = toFullState(rule ? rule.state : config.onError.state);
-    this.status = { lastCheck: new Date().toISOString(), up, total, percent, matched, errors };
+    this.status = {
+      lastCheck: new Date().toISOString(),
+      up,
+      total,
+      percent,
+      matched,
+      state: target,
+      errors,
+    };
     this.logChange(percent, matched, errors);
 
     if (this.pausedUntil()) return;

@@ -57,6 +57,7 @@ describe('GatusMonitorService', () => {
       total: 8,
       percent: 87.5,
       matched: 75,
+      state: { red: 'off', yellow: 'on', green: 'off' },
       errors: [],
       pausedUntil: null,
     });
@@ -66,7 +67,11 @@ describe('GatusMonitorService', () => {
     counts.b = new Error('b: HTTP 502');
     await monitor.check();
     expect(signalTower.getState()).toEqual({ red: 'on', yellow: 'blink', green: 'off' });
-    expect(monitor.getStatus()).toMatchObject({ matched: 'error', errors: ['b: HTTP 502'] });
+    expect(monitor.getStatus()).toMatchObject({
+      matched: 'error',
+      state: { red: 'on', yellow: 'blink', green: 'off' },
+      errors: ['b: HTTP 502'],
+    });
   });
 
   it('uses onError when no monitor has a result', async () => {
