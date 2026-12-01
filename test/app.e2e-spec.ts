@@ -21,6 +21,9 @@ import {
   SerialQueue,
 } from './../src/signal-tower/serial-queue.js';
 import { SignalTowerService } from './../src/signal-tower/signal-tower.service.js';
+import { WebhooksService } from './../src/webhooks/webhooks.service.js';
+
+const HOOK_TOKEN = 'webhook-token-0123456789-abcdefghij';
 
 describe('/signal-tower (e2e)', () => {
   let app: INestApplication<App>;
@@ -235,6 +238,37 @@ describe('/signal-tower (e2e)', () => {
     });
   });
 
+  it('POST /signal-tower/events/:name/:token switches the lamp and pushes the change', async () => {
+    app.get(WebhooksService).applyConfig({
+      events: [{ name: 'deploy-failed', token: HOOK_TOKEN, state: { red: 'blink' } }],
+    });
+    const { response, nextEvent } = await openEvents();
+    expect(response.headers.get('content-type')).toMatch(/text\/event-stream/); // GET still SSE
+    await nextEvent(); // initial state
+
+    await request(app.getHttpServer())
+      .post(`/signal-tower/events/deploy-failed/${HOOK_TOKEN}`)
+      .send({ any: 'payload', of: ['the', 'sender'] })
+      .expect(200, { red: 'blink', yellow: 'off', green: 'off' });
+    expect(await nextEvent()).toEqual({ red: 'blink', yellow: 'off', green: 'off' });
+    expect(written.at(-1)).toBe('WR00200\r\n');
+  });
+
+  it('POST /signal-tower/events answers 404 without events, without a token or with a wrong one', async () => {
+    const server = app.getHttpServer();
+    await request(server).post(`/signal-tower/events/deploy-failed/${HOOK_TOKEN}`).expect(404);
+    app.get(WebhooksService).applyConfig({
+      events: [{ name: 'deploy-failed', token: HOOK_TOKEN, state: { red: 'blink' } }],
+    });
+    await request(server).post('/signal-tower/events/deploy-failed').expect(404);
+    const { body } = await request(server)
+      .post(`/signal-tower/events/deploy-failed/${HOOK_TOKEN}x`)
+      .expect(404);
+    expect(body.message).toBe('Unknown event or wrong token');
+    await request(server).get(`/signal-tower/events/deploy-failed/${HOOK_TOKEN}`).expect(404);
+    expect(written).toEqual(['WR00000\r\n']); // only the initial write
+  });
+
   it('OPTIONS lists the possible colors and modes', () =>
     request(app.getHttpServer())
       .options('/signal-tower')
@@ -277,6 +311,7 @@ describe('/signal-tower (e2e)', () => {
       '/gatus',
       '/signal-tower',
       '/signal-tower/events',
+      '/signal-tower/events/{name}/{token}',
     ]);
     expect(Object.keys(body.components.schemas)).toEqual(
       expect.arrayContaining([
@@ -286,8 +321,10 @@ describe('/signal-tower (e2e)', () => {
         'ConfigResponse',
         'ConfigPut',
         'Session',
+        'WebhookEvent',
       ]),
     );
+    expect(body.paths['/signal-tower/events/{name}/{token}'].post.security).toBeUndefined();
     expect(body.paths['/config'].get.security).toEqual([{ bearer: [] }]);
     expect(body.paths['/signal-tower'].post.security).toBeUndefined();
   });
@@ -317,6 +354,9 @@ statusPages:
         state: { red: blink }
     onError:
       state: { yellow: on }
+webhooks:
+  events:
+    - { name: deploy-failed, token: ${HOOK_TOKEN}, state: { red: blink } }
 `,
     );
     vi.stubEnv('CONFIG_FILE', file);
@@ -376,6 +416,17 @@ statusPages:
     const { body } = await request(app.getHttpServer()).get('/gatus').expect(200);
     expect(body.matched).toBe(0); // still checked, just not applied
     expect(body.state).toEqual({ red: 'blink', yellow: 'off', green: 'off' });
+    expect(Date.parse(body.pausedUntil)).toBeGreaterThan(Date.now());
+  });
+
+  it('a webhook from config.yaml pauses Gatus control like a manual change', async () => {
+    await request(app.getHttpServer())
+      .post(`/signal-tower/events/deploy-failed/${HOOK_TOKEN}`)
+      .expect(200, { red: 'blink', yellow: 'off', green: 'off' });
+
+    await app.get(GatusMonitorService).check(); // would switch back to green
+    expect(device.digits).toBe('00200'); // red blink
+    const { body } = await request(app.getHttpServer()).get('/gatus').expect(200);
     expect(Date.parse(body.pausedUntil)).toBeGreaterThan(Date.now());
   });
 });
@@ -478,6 +529,9 @@ statusPages:
         simulator: { failure: 'none', failureRate: 1, latencyMs: 0, echo: false },
       },
       statusPages: { gatus: gatus as typeof gatus | null },
+      webhooks: {
+        events: [] as { name: string; token: string; state: Record<string, string> }[],
+      },
     });
 
   // GET /config with a fresh login, and a PUT with its version
@@ -674,6 +728,31 @@ statusPages:
     expect(parse(text).statusPages.gatus.allowedHosts).toEqual(['work.invalid', '*.lan']);
     expect(text).toContain('# by hand only');
     expect(text).toContain('passwordHash: scrypt$');
+  });
+
+  it('PUT adds a webhook event that works at once, and GET shows its token', async () => {
+    const { put } = await editor();
+    const config = unchanged();
+    config.webhooks.events.push({
+      name: 'build-ok',
+      token: HOOK_TOKEN,
+      state: { green: 'blink' },
+    });
+    const { body } = await put(config).expect(200);
+
+    expect(body.config.webhooks.events).toEqual(config.webhooks.events);
+    await request(app.getHttpServer())
+      .post(`/signal-tower/events/build-ok/${HOOK_TOKEN}`)
+      .expect(200, { red: 'off', yellow: 'off', green: 'blink' });
+    expect(await readFile(file, 'utf8')).toContain(
+      `webhooks:\n  events:\n    - name: build-ok\n      token: ${HOOK_TOKEN}\n      state: { green: blink }\n`,
+    );
+
+    const { body: removed } = await (await editor()).put(unchanged()).expect(200);
+    expect(removed.config.webhooks.events).toEqual([]);
+    await request(app.getHttpServer())
+      .post(`/signal-tower/events/build-ok/${HOOK_TOKEN}`)
+      .expect(404);
   });
 
   it('PUT with Gatus set to null turns Gatus control off', async () => {

@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import { LampStateSchema } from '../signal-tower/signal-tower.types.js';
 import {
   GatusConfigSchema,
   HeaderNameSchema,
   HeaderValueSchema,
   InstanceNameSchema,
   InstanceUrlSchema,
-  LampStateSchema,
   LIMITS,
   ThresholdSchema,
 } from './gatus-config.js';

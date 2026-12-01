@@ -8,6 +8,7 @@ import {
   toView,
 } from './config-editor.js';
 import { parseConfiguration } from './configuration.js';
+import type { WebhooksConfig } from '../webhooks/webhooks-config.js';
 
 // As read from config.yaml, ${VAR} not yet replaced
 const stored = (): Record<string, unknown> => ({
@@ -50,7 +51,10 @@ const unchanged = (): ConfigUpdate =>
         onError: { state: { red: 'on' } },
       },
     },
+    webhooks: { events: [] },
   });
+
+const TOKEN = 'a'.repeat(32);
 
 const messages = (fn: () => unknown): string[] => {
   try {
@@ -98,6 +102,7 @@ describe('toView', () => {
     expect(view.server.port).toBe(3000);
     expect(view.signalTower.simulator.failure).toBe('none');
     expect(view.statusPages.gatus).toBeNull();
+    expect(view.webhooks).toEqual({ events: [] });
   });
 
   it('shows ${VAR} as written, header values not at all', () => {
@@ -120,6 +125,7 @@ describe('mergeUpdate', () => {
     expect(sections.server).toBeUndefined();
     expect(sections.signalTower).toEqual({ serialPort: '${SERIAL_PORT}' });
     expect(sections.statusPages).toEqual(stored().statusPages);
+    expect(sections.webhooks).toBeUndefined(); // no events, and the file had no section
     expect(sections).not.toHaveProperty('admin');
   });
 
@@ -164,6 +170,12 @@ describe('mergeUpdate', () => {
       (u: ConfigUpdate) => (u.signalTower.serialPort = '${GATUS_WORK_AUTH}'),
       'signalTower.serialPort',
     ],
+    [
+      'a webhook token',
+      (u: ConfigUpdate) =>
+        (u.webhooks.events = [{ name: 'deploy', token: '${GATUS_WORK_AUTH}', state: {} }]),
+      'webhooks.events.0.token',
+    ],
   ])('rejects a new "${" in %s', (_, change, path) => {
     const update = unchanged();
     change(update);
@@ -195,6 +207,38 @@ describe('mergeUpdate', () => {
     expect(messages(() => mergeUpdate(stored(), update))).toEqual([
       'statusPages.gatus: config.yaml sets allowedHosts here, which can only be changed in the file. Remove it there first.',
     ]);
+  });
+});
+
+describe('webhooks', () => {
+  const withWebhooks = () => ({
+    ...stored(),
+    webhooks: {
+      events: [
+        { name: 'deploy', token: TOKEN, state: { red: 'blink' } },
+        { name: 'build', token: '${BUILD_TOKEN}', state: { green: 'on' } },
+      ],
+    } satisfies WebhooksConfig,
+  });
+
+  it('shows the events with their tokens, ${VAR} as written', () => {
+    expect(toView(withWebhooks()).webhooks).toEqual(withWebhooks().webhooks);
+  });
+
+  it('writes the events and keeps a stored ${VAR} token', () => {
+    const update = unchanged();
+    update.webhooks = withWebhooks().webhooks;
+    expect(mergeUpdate(withWebhooks(), update).webhooks).toEqual(withWebhooks().webhooks);
+  });
+
+  it('writes a new event to a file without the section', () => {
+    const update = unchanged();
+    update.webhooks.events = [{ name: 'deploy', token: TOKEN, state: { red: 'on' } }];
+    expect(mergeUpdate(stored(), update).webhooks).toEqual({ events: update.webhooks.events });
+  });
+
+  it('keeps an empty list once the file has the section', () => {
+    expect(mergeUpdate(withWebhooks(), unchanged()).webhooks).toEqual({ events: [] });
   });
 });
 

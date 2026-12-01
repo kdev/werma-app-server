@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { GatusConfigUpdateSchema, GatusConfigViewSchema } from '../gatus/gatus-config.dto.js';
 import { SignalTowerConfigSchema } from '../signal-tower/signal-tower-config.js';
+import { WebhooksConfigSchema } from '../webhooks/webhooks-config.js';
 import { ServerConfigSchema } from './configuration.js';
 
 export const ConfigViewSchema = z
@@ -12,6 +13,8 @@ export const ConfigViewSchema = z
         description: 'null if config.yaml has no "statusPages.gatus" section, Gatus control is off',
       }),
     }),
+    // With the tokens: the settings page shows the webhook URLs to the admin, like Discord does.
+    webhooks: WebhooksConfigSchema,
   })
   .meta({ id: 'ConfigView' });
 export type ConfigView = z.infer<typeof ConfigViewSchema>;
@@ -42,6 +45,7 @@ export const ConfigUpdateSchema = z
         description: 'null removes the section and turns Gatus control off',
       }),
     }),
+    webhooks: WebhooksConfigSchema,
   })
   .meta({ id: 'ConfigUpdate' });
 export type ConfigUpdate = z.infer<typeof ConfigUpdateSchema>;

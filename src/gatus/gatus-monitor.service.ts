@@ -14,7 +14,8 @@ import {
 } from '../signal-tower/signal-tower.service.js';
 import { fetchUpCount } from './gatus-client.js';
 import type { GatusConfig } from './gatus-config.js';
-import { pickThreshold, toFullState, upPercent } from './gatus-rules.js';
+import { toFullState } from '../signal-tower/signal-tower.types.js';
+import { pickThreshold, upPercent } from './gatus-rules.js';
 import type { GatusStatus } from './gatus.types.js';
 
 // Replaceable in tests.

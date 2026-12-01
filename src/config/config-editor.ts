@@ -48,12 +48,13 @@ const withoutFileOnly = (raw: unknown): unknown => {
 export const toView = (raw: unknown): ConfigView => {
   const result = AppConfigSchema.safeParse(withoutFileOnly(raw));
   if (!result.success) throw invalid(result.error);
-  const { server, signalTower, statusPages } = result.data;
+  const { server, signalTower, statusPages, webhooks } = result.data;
   const gatus = statusPages?.gatus;
   return {
     server,
     signalTower,
     statusPages: { gatus: gatus ? toGatusView(gatus) : null },
+    webhooks,
   };
 };
 
@@ -141,6 +142,8 @@ export const mergeUpdate = (stored: Record<string, unknown>, update: ConfigUpdat
     server: update.server,
     signalTower: update.signalTower,
     statusPages,
+    // Every editable section has to be here, a missing one would be removed from the file.
+    webhooks: update.webhooks,
   };
   errors.push(...restoreFileOnly(stored, sections));
   if (errors.length > 0) throw new BadRequestException(errors);

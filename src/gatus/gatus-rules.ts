@@ -1,7 +1,3 @@
-import {
-  INITIAL_STATE,
-  type SignalTowerState,
-} from '../signal-tower/signal-tower.types.js';
 import type { UpCount } from './gatus-client.js';
 import type { Threshold } from './gatus-config.js';
 
@@ -16,8 +12,3 @@ export const pickThreshold = (percent: number, thresholds: Threshold[]): Thresho
   if (!match) throw new Error(`No threshold matches ${percent} %`);
   return match;
 };
-
-export const toFullState = (state: Partial<SignalTowerState>): SignalTowerState => ({
-  ...INITIAL_STATE,
-  ...state,
-});

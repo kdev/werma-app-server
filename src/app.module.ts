@@ -5,6 +5,7 @@ import { ConfigEditorModule } from './config/config-editor.module.js';
 import configuration from './config/configuration.js';
 import { GatusModule } from './gatus/gatus.module.js';
 import { SignalTowerModule } from './signal-tower/signal-tower.module.js';
+import { WebhooksModule } from './webhooks/webhooks.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { SignalTowerModule } from './signal-tower/signal-tower.module.js';
     ConfigEditorModule,
     SignalTowerModule,
     GatusModule,
+    WebhooksModule,
   ],
 })
 export class AppModule {}

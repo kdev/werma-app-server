@@ -23,6 +23,10 @@ export const SignalTowerStateSchema = z
   .meta({ id: 'SignalTowerState' });
 export type SignalTowerState = z.infer<typeof SignalTowerStateSchema>;
 
+// A lamp state in config.yaml: colors left out are switched off (see toFullState).
+export const LampStateSchema = SignalTowerStateSchema.partial().strict().meta({ id: 'LampState' });
+export type LampState = z.infer<typeof LampStateSchema>;
+
 // Body of POST /signal-tower, body { "red": "on", "green": "blink" }
 export const ChangesSchema = SignalTowerStateSchema.partial()
   .strict()
@@ -48,3 +52,8 @@ export const ErrorResponseSchema = z
   .meta({ id: 'ErrorResponse' });
 
 export const INITIAL_STATE: SignalTowerState = perColor('off');
+
+export const toFullState = (state: LampState): SignalTowerState => ({
+  ...INITIAL_STATE,
+  ...state,
+});

@@ -1,4 +1,4 @@
-import { pickThreshold, toFullState, upPercent } from './gatus-rules.js';
+import { pickThreshold, upPercent } from './gatus-rules.js';
 
 const thresholds = [
   { minPercent: 100, state: { green: 'on' as const } },
@@ -32,15 +32,5 @@ describe('pickThreshold', () => {
     [0, 0],
   ])('%s %% matches the %s %% rule', (percent, minPercent) => {
     expect(pickThreshold(percent, thresholds).minPercent).toBe(minPercent);
-  });
-});
-
-describe('toFullState', () => {
-  it('switches off the colors a rule leaves out', () => {
-    expect(toFullState({ yellow: 'blink' })).toEqual({
-      red: 'off',
-      yellow: 'blink',
-      green: 'off',
-    });
   });
 });

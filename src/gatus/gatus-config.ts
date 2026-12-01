@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SignalTowerStateSchema } from '../signal-tower/signal-tower.types.js';
+import { LampStateSchema } from '../signal-tower/signal-tower.types.js';
 
 // Limits for the config; prevents API "spam"
 export const LIMITS = {
@@ -10,9 +10,6 @@ export const LIMITS = {
   urlLength: 2000,
   headerValueLength: 4000,
 } as const;
-
-// Colors left out are switched off.
-export const LampStateSchema = SignalTowerStateSchema.partial().strict().meta({ id: 'LampState' });
 
 export const HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 // oxlint-disable-next-line no-control-regex

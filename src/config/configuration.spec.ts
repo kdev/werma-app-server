@@ -44,6 +44,7 @@ describe('parseConfiguration', () => {
           echo: false,
         },
       },
+      webhooks: { events: [] },
     };
     expect(parseConfiguration('')).toEqual(defaults);
     expect(parseConfiguration('# nothing yet')).toEqual(defaults);
@@ -80,6 +81,23 @@ signalTower:
 
   it('fails on a missing environment variable', () => {
     expect(() => parseConfiguration(valid, {})).toThrow('TOKEN is not set');
+  });
+
+  it('reads webhook events, the token also from the environment', () => {
+    const token = 'a'.repeat(32);
+    const { webhooks } = parseConfiguration(
+      `
+webhooks:
+  events:
+    - { name: deploy-failed, token: ${token}, state: { red: blink } }
+    - { name: build_ok, token: "\${HOOK}", state: {} }
+`,
+      { HOOK: 'b'.repeat(128) },
+    );
+    expect(webhooks.events).toEqual([
+      { name: 'deploy-failed', token, state: { red: 'blink' } },
+      { name: 'build_ok', token: 'b'.repeat(128), state: {} },
+    ]);
   });
 
   it('accepts the shipped example', () => {
@@ -150,6 +168,21 @@ signalTower:
       valid.replace('Bearer ${TOKEN}', '"a\\r\\nX-Evil: 1"'),
       'control characters',
     ],
+    ...(
+      [
+        ['an upper-case event name', `{ name: Deploy, token: ${'a'.repeat(32)}, state: {} }`, 'name'],
+        ['an event name with a slash', `{ name: a/b, token: ${'a'.repeat(32)}, state: {} }`, 'name'],
+        ['a short token', `{ name: deploy, token: ${'a'.repeat(31)}, state: {} }`, 'token'],
+        ['a token with a slash', `{ name: deploy, token: ${'a'.repeat(31)}/, state: {} }`, 'token'],
+        ['a short token from ${VAR}', '{ name: deploy, token: "${TOKEN}", state: {} }', 'token'],
+        ['an event without state', `{ name: deploy, token: ${'a'.repeat(32)} }`, 'state'],
+        [
+          'duplicate event names',
+          `{ name: deploy, token: ${'a'.repeat(32)}, state: {} }\n    - { name: deploy, token: ${'b'.repeat(32)}, state: {} }`,
+          'event names must be unique',
+        ],
+      ] as const
+    ).map(([name, event, message]) => [name, `webhooks:\n  events:\n    - ${event}\n`, message]),
   ])('rejects %s', (_, text, message) => {
     expect(() => parseConfiguration(text, { TOKEN: 'x' })).toThrow(message);
   });

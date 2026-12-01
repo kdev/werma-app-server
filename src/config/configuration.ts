@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { AdminConfigSchema } from '../auth/admin-config.js';
 import { GatusConfigSchema } from '../gatus/gatus-config.js';
 import { SignalTowerConfigSchema } from '../signal-tower/signal-tower-config.js';
+import { WebhooksConfigSchema } from '../webhooks/webhooks-config.js';
 
 export const ServerConfigSchema = z.strictObject({
   port: z.int().min(0).max(65535).default(3000),
@@ -13,6 +14,7 @@ export const AppConfigSchema = z.strictObject({
   server: ServerConfigSchema.prefault({}),
   signalTower: SignalTowerConfigSchema.prefault({}),
   statusPages: z.strictObject({ gatus: GatusConfigSchema.optional() }).optional(),
+  webhooks: WebhooksConfigSchema.prefault({}),
   admin: AdminConfigSchema.optional(),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
