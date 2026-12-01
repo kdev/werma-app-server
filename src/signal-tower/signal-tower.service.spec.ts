@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { parseConfiguration } from '../config/configuration.js';
 import { DeviceSimulator } from './device-simulator.js';
@@ -108,6 +109,25 @@ describe('SignalTowerService polling', () => {
   it('stops polling on shutdown', async () => {
     service.onModuleInit();
     await service.onModuleDestroy();
+    vi.advanceTimersByTime(10_000);
+    expect(poll).not.toHaveBeenCalled();
+  });
+
+  it('takes over a new poll interval right away', () => {
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    service.onModuleInit();
+    vi.advanceTimersByTime(1000);
+    service.applyConfig({ pollIntervalSeconds: 10 });
+    vi.advanceTimersByTime(9999);
+    expect(poll).not.toHaveBeenCalled(); // the old 2 s interval is gone
+    vi.advanceTimersByTime(1);
+    expect(poll).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start polling from a new config after shutdown', async () => {
+    service.onModuleInit();
+    await service.onModuleDestroy();
+    service.applyConfig({ pollIntervalSeconds: 1 });
     vi.advanceTimersByTime(10_000);
     expect(poll).not.toHaveBeenCalled();
   });

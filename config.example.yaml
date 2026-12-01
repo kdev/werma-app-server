@@ -1,4 +1,5 @@
-# Every section is optional
+# Every section is optional. The settings page of the client can change everything here except
+# admin and statusPages.gatus.allowedHosts (see FILE_ONLY in src/config/config-editor.ts).
 server:
   port: 3000
 
@@ -40,3 +41,12 @@ statusPages:
     # Used when an instance cannot be reached
     onError:
       state: { red: on, yellow: blink }
+
+    # Optional: the config editor only accepts new URLs on these hosts.
+    # Only editable here, the editor keeps it as it is.
+    # allowedHosts: [status.example.com, "*.lan"]
+
+# Turns on the config editor of the client. Only set in this file, the editor API
+# never reads or writes it. Create the hash with `pnpm -s hash-password`.
+# admin:
+#   passwordHash: scrypt$32768$8$1$...$...

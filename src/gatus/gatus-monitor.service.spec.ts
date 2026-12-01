@@ -173,6 +173,101 @@ describe('GatusMonitorService', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  describe('applyConfig', () => {
+    const newConfig: GatusConfig = {
+      ...config,
+      pollIntervalSeconds: 60,
+      instances: [{ name: 'c', url: 'http://c', headers: {} }],
+      thresholds: [{ minPercent: 0, state: { green: 'blink' } }],
+    };
+
+    beforeEach(() => {
+      vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+      counts.c = { up: 1, total: 1 };
+    });
+
+    it('checks with the new config at once and restarts the timer', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      monitor.onModuleInit();
+      await vi.waitFor(() => expect(monitor.getStatus().lastCheck).not.toBeNull());
+
+      monitor.applyConfig(newConfig);
+      expect(monitor.getStatus()).toMatchObject({
+        lastCheck: null,
+        matched: null,
+      });
+      await vi.waitFor(() => expect(signalTower.getState().green).toBe('blink'));
+      expect(fetchCount).toHaveBeenLastCalledWith(newConfig.instances[0], 5000);
+
+      fetchCount.mockClear();
+      vi.advanceTimersByTime(30_000); // the old interval is gone
+      expect(fetchCount).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(30_000);
+      expect(fetchCount).toHaveBeenCalledTimes(1);
+      monitor.onModuleDestroy();
+    });
+
+    it('ignores the same config, so a save elsewhere does not restart the checks', async () => {
+      monitor.onModuleInit();
+      await vi.waitFor(() => expect(monitor.getStatus().lastCheck).not.toBeNull());
+      const lastCheck = monitor.getStatus().lastCheck;
+
+      monitor.applyConfig(structuredClone(config));
+      expect(monitor.getStatus().lastCheck).toBe(lastCheck);
+      monitor.onModuleDestroy();
+    });
+
+    it('turns Gatus control off with null', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      monitor.onModuleInit();
+      await vi.waitFor(() => expect(monitor.getStatus().lastCheck).not.toBeNull());
+      fetchCount.mockClear();
+
+      monitor.applyConfig(null);
+      expect(monitor.getStatus()).toMatchObject({ enabled: false, lastCheck: null });
+      vi.advanceTimersByTime(60_000);
+      await monitor.check();
+      expect(fetchCount).not.toHaveBeenCalled();
+    });
+
+    it('turns Gatus control on when there was no config', async () => {
+      const idle = new GatusMonitorService(new ConfigService({}), fetchCount, signalTower);
+      idle.onModuleInit();
+      expect(idle.getStatus().enabled).toBe(false);
+
+      idle.applyConfig(newConfig);
+      expect(idle.getStatus().enabled).toBe(true);
+      await vi.waitFor(() => expect(idle.getStatus().lastCheck).not.toBeNull());
+      idle.onModuleDestroy();
+    });
+
+    it('drops the result of a check that still used the old config and checks again', async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      fetchCount.mockImplementationOnce(async () => {
+        await gate;
+        return { up: 0, total: 1 };
+      });
+      const running = monitor.check(); // old config, waits
+
+      monitor.applyConfig(newConfig);
+      release();
+      await running;
+
+      expect(monitor.getStatus()).toMatchObject({
+        up: 1,
+        total: 1,
+        matched: 0,
+      });
+      expect(signalTower.getState()).toEqual({
+        red: 'off',
+        yellow: 'off',
+        green: 'blink',
+      });
+      monitor.onModuleDestroy();
+    });
+  });
+
   it('checks right on start, then every pollIntervalSeconds until shutdown', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});

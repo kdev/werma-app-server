@@ -1,6 +1,7 @@
-import { Logger, Module } from '@nestjs/common';
+import { Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ReadlineParser, SerialPort } from 'serialport';
+import { ConfigFileService } from '../config/config-file.service.js';
 import type { AppConfig } from '../config/configuration.js';
 import { DeviceSimulator } from './device-simulator.js';
 import { SERIAL_PORT, SerialQueue, type SerialLine } from './serial-queue.js';
@@ -44,4 +45,13 @@ export const openSerialPort = (configService: ConfigService<AppConfig, true>): S
   ],
   exports: [SignalTowerService],
 })
-export class SignalTowerModule {}
+export class SignalTowerModule implements OnModuleInit {
+  constructor(
+    private readonly file: ConfigFileService,
+    private readonly signalTower: SignalTowerService,
+  ) {}
+
+  onModuleInit() {
+    this.file.changes.subscribe((config) => this.signalTower.applyConfig(config.signalTower));
+  }
+}

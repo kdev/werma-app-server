@@ -35,6 +35,7 @@ export const fetchUpCount = async (
     response = await fetch(url, {
       headers: { Accept: 'application/json', ...instance.headers },
       signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error',
     });
   } catch (error) {
     throw new Error(`${instance.name}: ${(error as Error).message}`);

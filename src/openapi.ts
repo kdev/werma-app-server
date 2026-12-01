@@ -8,6 +8,7 @@ export function createOpenApiDocument(app: INestApplication) {
     .setTitle('werma-app-server')
     .setDescription('Controls a WERMA signal tower over a serial port.')
     .setVersion('1.0.0')
+    .addBearerAuth({ type: 'http', scheme: 'bearer', description: 'Token from POST /auth/login' })
     .build();
   return SwaggerModule.createDocument(app, config, {
     operationIdFactory: (_controller, method) => method,

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   Inject,
   Injectable,
@@ -20,22 +21,26 @@ import type { GatusStatus } from './gatus.types.js';
 export const GATUS_FETCH = Symbol('GATUS_FETCH');
 export type GatusFetch = typeof fetchUpCount;
 
+type CheckStatus = Omit<GatusStatus, 'enabled' | 'pausedUntil'>;
+
+const emptyStatus = (): CheckStatus => ({
+  lastCheck: null,
+  up: 0,
+  total: 0,
+  percent: null,
+  matched: null,
+  state: null,
+  errors: [],
+});
+
 @Injectable()
 export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(GatusMonitorService.name);
   private timer?: ReturnType<typeof setInterval>;
   private checking = false;
   private lastLogged?: string;
-  private readonly config: GatusConfig | null;
-  private status: Omit<GatusStatus, 'enabled' | 'pausedUntil'> = {
-    lastCheck: null,
-    up: 0,
-    total: 0,
-    percent: null,
-    matched: null,
-    state: null,
-    errors: [],
-  };
+  private config: GatusConfig | null;
+  private status = emptyStatus();
 
   constructor(
     configService: ConfigService<AppConfig, true>,
@@ -46,6 +51,24 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
+    this.start();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.timer);
+  }
+
+  applyConfig(config: GatusConfig | null): void {
+    if (isDeepStrictEqual(config, this.config)) return;
+    clearInterval(this.timer);
+    this.timer = undefined;
+    this.config = config;
+    this.status = emptyStatus();
+    this.lastLogged = undefined;
+    this.start();
+  }
+
+  private start() {
     if (!this.config) {
       this.logger.log('No "statusPages.gatus" section in the config, Gatus control is off');
       return;
@@ -56,10 +79,6 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
     );
     void this.check();
     this.timer = setInterval(() => void this.check(), pollIntervalSeconds * 1000);
-  }
-
-  onModuleDestroy() {
-    clearInterval(this.timer);
   }
 
   getStatus(): GatusStatus {
@@ -81,15 +100,18 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
   }
 
   async check(): Promise<void> {
-    if (!this.config || this.checking) return;
+    const config = this.config;
+    if (!config || this.checking) return;
     this.checking = true;
     try {
-      await this.runCheck(this.config);
+      await this.runCheck(config);
     } catch (error) {
       this.logger.error(`Could not switch the lamp: ${(error as Error).message}`);
     } finally {
       this.checking = false;
     }
+    // The config was replaced while this check ran: check again with the new one right away.
+    if (this.config !== config) await this.check();
   }
 
   private async runCheck(config: GatusConfig) {
@@ -98,6 +120,7 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
         this.fetchCount(instance, config.requestTimeoutSeconds * 1000),
       ),
     );
+    if (this.config !== config) return; // outdated, see check()
     const errors = results.flatMap((result) =>
       result.status === 'rejected' ? [(result.reason as Error).message] : [],
     );

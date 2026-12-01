@@ -1,18 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { AdminConfigSchema } from '../auth/admin-config.js';
 import { GatusConfigSchema } from '../gatus/gatus-config.js';
 import { SignalTowerConfigSchema } from '../signal-tower/signal-tower-config.js';
 
+export const ServerConfigSchema = z.strictObject({
+  port: z.int().min(0).max(65535).default(3000),
+});
+
 export const AppConfigSchema = z.strictObject({
-  server: z.strictObject({ port: z.int().min(0).max(65535).default(3000) }).prefault({}),
+  server: ServerConfigSchema.prefault({}),
   signalTower: SignalTowerConfigSchema.prefault({}),
   statusPages: z.strictObject({ gatus: GatusConfigSchema.optional() }).optional(),
+  admin: AdminConfigSchema.optional(),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 
-// Read on each load, so tests can point it elsewhere.
-const configFile = () => process.env.CONFIG_FILE ?? 'config.yaml';
+export const configFile = () => process.env.CONFIG_FILE ?? 'config.yaml';
 
 // Replaces `${VAR}` in every string value with the environment variable.
 export const substituteEnv = (value: unknown, env = process.env): unknown => {

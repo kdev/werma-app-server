@@ -25,7 +25,9 @@ describe('parseConfiguration', () => {
     const gatus = parseConfiguration(valid, { TOKEN: 'secret' }).statusPages?.gatus;
     expect(gatus?.pollIntervalSeconds).toBe(30);
     expect(gatus?.manualPauseMinutes).toBe(10);
-    expect(gatus?.instances[0].headers).toEqual({ Authorization: 'Bearer secret' });
+    expect(gatus?.instances[0].headers).toEqual({
+      Authorization: 'Bearer secret',
+    });
     expect(gatus?.thresholds[1].state).toEqual({ red: 'blink' });
   });
 
@@ -35,7 +37,12 @@ describe('parseConfiguration', () => {
       signalTower: {
         serialPort: 'COM5',
         pollIntervalSeconds: 5,
-        simulator: { failure: 'none', failureRate: 1, latencyMs: 0, echo: false },
+        simulator: {
+          failure: 'none',
+          failureRate: 1,
+          latencyMs: 0,
+          echo: false,
+        },
       },
     };
     expect(parseConfiguration('')).toEqual(defaults);
@@ -54,7 +61,12 @@ signalTower:
     expect(config.signalTower).toMatchObject({
       serialPort: 'simulator',
       pollIntervalSeconds: 0.5,
-      simulator: { failure: 'timeout', failureRate: 1, latencyMs: 100, echo: false },
+      simulator: {
+        failure: 'timeout',
+        failureRate: 1,
+        latencyMs: 100,
+        echo: false,
+      },
     });
   });
 
@@ -107,6 +119,37 @@ signalTower:
     ['an invalid port', 'server: { port: 70000 }', 'port'],
     ['an unknown status page', 'statusPages: { uptimeKuma: {} }', 'uptimeKuma'],
     ['gatus at the top level', 'gatus: {}', 'gatus'],
+    [
+      'a Gatus poll interval below 5 s',
+      valid.replace('instances:', 'pollIntervalSeconds: 1\n    instances:'),
+      'pollIntervalSeconds',
+    ],
+    [
+      'a request timeout above 60 s',
+      valid.replace('instances:', 'requestTimeoutSeconds: 61\n    instances:'),
+      'requestTimeoutSeconds',
+    ],
+    [
+      'duplicate instance names',
+      valid.replace('thresholds:', '  - { name: home, url: http://other }\n    thresholds:'),
+      'unique',
+    ],
+    ['a non-http URL', valid.replace('http://localhost:8080', 'file:///etc/passwd'), 'url'],
+    [
+      'credentials in the URL',
+      valid.replace('http://localhost:8080', 'http://user:pw@localhost:8080'),
+      'no credentials in the URL',
+    ],
+    [
+      'an invalid header name',
+      valid.replace('Authorization:', '"Bad Header":'),
+      'invalid header name',
+    ],
+    [
+      'a header value with a line break',
+      valid.replace('Bearer ${TOKEN}', '"a\\r\\nX-Evil: 1"'),
+      'control characters',
+    ],
   ])('rejects %s', (_, text, message) => {
     expect(() => parseConfiguration(text, { TOKEN: 'x' })).toThrow(message);
   });

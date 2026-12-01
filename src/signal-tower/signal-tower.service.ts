@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { BehaviorSubject, distinctUntilChanged, type Observable } from 'rxjs';
 import type { AppConfig } from '../config/configuration.js';
+import type { SignalTowerConfig } from './signal-tower-config.js';
 import { SerialQueue } from './serial-queue.js';
 import {
   COLORS,
@@ -41,7 +42,7 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
   private lastManualChange?: Date;
   private shuttingDown = false;
 
-  private readonly pollIntervalSeconds: number;
+  private pollIntervalSeconds: number;
 
   constructor(
     private readonly queue: SerialQueue,
@@ -57,12 +58,27 @@ export class SignalTowerService implements OnModuleInit, OnModuleDestroy {
     this.update(INITIAL_STATE, 'auto').catch((error: Error) =>
       this.logger.error(`Initial write failed: ${error.message}`),
     );
+    this.startPolling();
+  }
+
+
+  applyConfig({ pollIntervalSeconds }: Pick<SignalTowerConfig, 'pollIntervalSeconds'>): void {
+    if (pollIntervalSeconds === this.pollIntervalSeconds) return;
+    this.pollIntervalSeconds = pollIntervalSeconds;
+    if (!this.poller) return; // not started yet, or shut down
+    clearInterval(this.poller);
+    this.startPolling();
+    this.logger.log(`Polling the device every ${pollIntervalSeconds} s`);
+  }
+
+  private startPolling() {
     this.poller = setInterval(() => void this.poll(), this.pollIntervalSeconds * 1000);
   }
 
   // Switches the lamp off before the app exits
   async onModuleDestroy() {
     clearInterval(this.poller);
+    this.poller = undefined;
     try {
       await this.update(INITIAL_STATE, 'auto');
       this.logger.log('Signal tower switched off');
