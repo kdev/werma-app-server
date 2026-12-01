@@ -7,7 +7,7 @@ import { SignalTowerConfigSchema } from '../signal-tower/signal-tower-config.js'
 export const AppConfigSchema = z.strictObject({
   server: z.strictObject({ port: z.int().min(0).max(65535).default(3000) }).prefault({}),
   signalTower: SignalTowerConfigSchema.prefault({}),
-  gatus: GatusConfigSchema.optional(),
+  statusPages: z.strictObject({ gatus: GatusConfigSchema.optional() }).optional(),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
 

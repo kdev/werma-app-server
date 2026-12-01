@@ -11,31 +11,32 @@ signalTower:
     latencyMs: 0
     echo: false
 
-gatus:
-  pollIntervalSeconds: 30      # how often all instances are asked
-  requestTimeoutSeconds: 5     # per instance
-  manualPauseMinutes: 10
+statusPages:
+  gatus:
+    pollIntervalSeconds: 30      # how often all instances are asked
+    requestTimeoutSeconds: 5     # per instance
+    manualPauseMinutes: 10
 
-  instances:
-    - name: homelab
-      url: https://status.example.com
-    - name: work
-      url: http://10.0.0.5:8080
-      headers:
-        # ${VAR} is replaced with the environment variable
-        Authorization: Basic ${GATUS_WORK_AUTH}
+    instances:
+      - name: homelab
+        url: https://status.example.com
+      - name: work
+        url: http://10.0.0.5:8080
+        headers:
+          # ${VAR} is replaced with the environment variable
+          Authorization: Basic ${GATUS_WORK_AUTH}
 
-  # top to bottom
-  thresholds:
-    - minPercent: 100
-      state: { green: on }
-    - minPercent: 90
-      state: { yellow: on }
-    - minPercent: 75
-      state: { yellow: blink }
-    - minPercent: 0
-      state: { red: blink }
+    # top to bottom
+    thresholds:
+      - minPercent: 100
+        state: { green: on }
+      - minPercent: 90
+        state: { yellow: on }
+      - minPercent: 75
+        state: { yellow: blink }
+      - minPercent: 0
+        state: { red: blink }
 
-  # Used when an instance cannot be reached
-  onError:
-    state: { red: on, yellow: blink }
+    # Used when an instance cannot be reached
+    onError:
+      state: { red: on, yellow: blink }

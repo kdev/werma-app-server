@@ -41,12 +41,12 @@ export class GatusMonitorService implements OnModuleInit, OnModuleDestroy {
     @Inject(GATUS_FETCH) private readonly fetchCount: GatusFetch,
     private readonly signalTower: SignalTowerService,
   ) {
-    this.config = configService.get('gatus', { infer: true }) ?? null;
+    this.config = configService.get('statusPages', { infer: true })?.gatus ?? null;
   }
 
   onModuleInit() {
     if (!this.config) {
-      this.logger.log('No "gatus" section in the config, Gatus control is off');
+      this.logger.log('No "statusPages.gatus" section in the config, Gatus control is off');
       return;
     }
     const { instances, pollIntervalSeconds } = this.config;

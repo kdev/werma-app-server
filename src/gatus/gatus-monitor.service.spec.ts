@@ -39,7 +39,7 @@ describe('GatusMonitorService', () => {
       const count = counts[name];
       return count instanceof Error ? Promise.reject(count) : Promise.resolve(count);
     });
-    monitor = new GatusMonitorService(new ConfigService({ gatus: config }), fetchCount, signalTower);
+    monitor = new GatusMonitorService(new ConfigService({ statusPages: { gatus: config } }), fetchCount, signalTower);
   });
 
   afterEach(() => vi.useRealTimers());

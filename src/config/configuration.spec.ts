@@ -4,31 +4,32 @@ import { join } from 'node:path';
 import { loadConfiguration, parseConfiguration } from './configuration.js';
 
 const valid = `
-gatus:
-  instances:
-    - name: home
-      url: http://localhost:8080
-      headers:
-        Authorization: Bearer \${TOKEN}
-  thresholds:
-    - minPercent: 90
-      state: { green: on }
-    - minPercent: 0
-      state: { red: blink }
-  onError:
-    state: { yellow: blink }
+statusPages:
+  gatus:
+    instances:
+      - name: home
+        url: http://localhost:8080
+        headers:
+          Authorization: Bearer \${TOKEN}
+    thresholds:
+      - minPercent: 90
+        state: { green: on }
+      - minPercent: 0
+        state: { red: blink }
+    onError:
+      state: { yellow: blink }
 `;
 
 describe('parseConfiguration', () => {
   it('reads a valid config with defaults and replaces ${VAR}', () => {
-    const { gatus } = parseConfiguration(valid, { TOKEN: 'secret' });
+    const gatus = parseConfiguration(valid, { TOKEN: 'secret' }).statusPages?.gatus;
     expect(gatus?.pollIntervalSeconds).toBe(30);
     expect(gatus?.manualPauseMinutes).toBe(10);
     expect(gatus?.instances[0].headers).toEqual({ Authorization: 'Bearer secret' });
     expect(gatus?.thresholds[1].state).toEqual({ red: 'blink' });
   });
 
-  it('uses the defaults for an empty file and turns a missing gatus section off', () => {
+  it('uses the defaults for an empty file and turns a missing statusPages.gatus section off', () => {
     const defaults = {
       server: { port: 3000 },
       signalTower: {
@@ -67,7 +68,7 @@ signalTower:
 
   it('accepts the shipped example', () => {
     expect(
-      loadConfiguration('config.example.yaml', { GATUS_WORK_AUTH: 'x' }).gatus,
+      loadConfiguration('config.example.yaml', { GATUS_WORK_AUTH: 'x' }).statusPages?.gatus,
     ).toBeDefined();
   });
 
@@ -76,7 +77,7 @@ signalTower:
       'unsorted thresholds',
       valid.replace(
         '- minPercent: 90',
-        '- minPercent: 50\n      state: { yellow: on }\n    - minPercent: 90',
+        '- minPercent: 50\n        state: { yellow: on }\n      - minPercent: 90',
       ),
       'sorted by minPercent',
     ],
@@ -90,7 +91,7 @@ signalTower:
     ['an unknown mode', valid.replace('green: on', 'green: dim'), 'green'],
     [
       'no instances',
-      valid.replace(/instances:[\s\S]*?thresholds:/, 'instances: []\n  thresholds:'),
+      valid.replace(/instances:[\s\S]*?thresholds:/, 'instances: []\n    thresholds:'),
       'instances',
     ],
     ['an unknown section', `${valid}\nfoo: 1\n`, 'foo'],
@@ -100,6 +101,8 @@ signalTower:
     ['a fractional latency', 'signalTower: { simulator: { latencyMs: 1.5 } }', 'latencyMs'],
     ['an unknown failure mode', 'signalTower: { simulator: { failure: x } }', 'failure'],
     ['an invalid port', 'server: { port: 70000 }', 'port'],
+    ['an unknown status page', 'statusPages: { uptimeKuma: {} }', 'uptimeKuma'],
+    ['gatus at the top level', 'gatus: {}', 'gatus'],
   ])('rejects %s', (_, text, message) => {
     expect(() => parseConfiguration(text, { TOKEN: 'x' })).toThrow(message);
   });
@@ -113,6 +116,6 @@ describe('loadConfiguration', () => {
   it('loads a file', async () => {
     const path = join(await mkdtemp(join(tmpdir(), 'config-')), 'config.yaml');
     await writeFile(path, valid);
-    expect(loadConfiguration(path, { TOKEN: 'x' }).gatus?.instances).toHaveLength(1);
+    expect(loadConfiguration(path, { TOKEN: 'x' }).statusPages?.gatus?.instances).toHaveLength(1);
   });
 });
