@@ -28,9 +28,33 @@ describe('parseConfiguration', () => {
     expect(gatus?.thresholds[1].state).toEqual({ red: 'blink' });
   });
 
-  it('treats an empty file or a missing section as off', () => {
-    expect(parseConfiguration('')).toEqual({});
-    expect(parseConfiguration('# nothing yet')).toEqual({});
+  it('uses the defaults for an empty file and turns a missing gatus section off', () => {
+    const defaults = {
+      server: { port: 3000 },
+      signalTower: {
+        serialPort: 'COM5',
+        pollIntervalSeconds: 5,
+        simulator: { failure: 'none', failureRate: 1, latencyMs: 0, echo: false },
+      },
+    };
+    expect(parseConfiguration('')).toEqual(defaults);
+    expect(parseConfiguration('# nothing yet')).toEqual(defaults);
+  });
+
+  it('reads the server and signalTower sections', () => {
+    const config = parseConfiguration(`
+server: { port: 8080 }
+signalTower:
+  serialPort: simulator
+  pollIntervalSeconds: 0.5
+  simulator: { failure: timeout, latencyMs: 100 }
+`);
+    expect(config.server.port).toBe(8080);
+    expect(config.signalTower).toMatchObject({
+      serialPort: 'simulator',
+      pollIntervalSeconds: 0.5,
+      simulator: { failure: 'timeout', failureRate: 1, latencyMs: 100, echo: false },
+    });
   });
 
   it('ignores ${VAR} in comments', () => {
@@ -70,14 +94,20 @@ describe('parseConfiguration', () => {
       'instances',
     ],
     ['an unknown section', `${valid}\nfoo: 1\n`, 'foo'],
+    ['a text poll interval', 'signalTower: { pollIntervalSeconds: abc }', 'pollIntervalSeconds'],
+    ['a zero poll interval', 'signalTower: { pollIntervalSeconds: 0 }', 'pollIntervalSeconds'],
+    ['a failure rate above 1', 'signalTower: { simulator: { failureRate: 2 } }', 'failureRate'],
+    ['a fractional latency', 'signalTower: { simulator: { latencyMs: 1.5 } }', 'latencyMs'],
+    ['an unknown failure mode', 'signalTower: { simulator: { failure: x } }', 'failure'],
+    ['an invalid port', 'server: { port: 70000 }', 'port'],
   ])('rejects %s', (_, text, message) => {
     expect(() => parseConfiguration(text, { TOKEN: 'x' })).toThrow(message);
   });
 });
 
 describe('loadConfiguration', () => {
-  it('returns an empty config if the file does not exist', () => {
-    expect(loadConfiguration('does-not-exist.yaml')).toEqual({});
+  it('returns the defaults if the file does not exist', () => {
+    expect(loadConfiguration('does-not-exist.yaml')).toEqual(parseConfiguration(''));
   });
 
   it('loads a file', async () => {

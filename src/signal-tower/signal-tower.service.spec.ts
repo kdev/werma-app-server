@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { parseConfiguration } from '../config/configuration.js';
 import { DeviceSimulator } from './device-simulator.js';
 import { SerialQueue } from './serial-queue.js';
 import { SignalTowerService } from './signal-tower.service.js';
@@ -12,7 +14,10 @@ describe('SignalTowerService.changes', () => {
 
   beforeEach(() => {
     device = new DeviceSimulator();
-    service = new SignalTowerService(new SerialQueue(device));
+    service = new SignalTowerService(
+      new SerialQueue(device),
+      new ConfigService(parseConfiguration('')),
+    );
     seen = [];
     service.changes.subscribe((state) => seen.push(state));
   });

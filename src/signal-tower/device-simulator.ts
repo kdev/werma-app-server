@@ -1,14 +1,8 @@
 import type { SerialLine } from './serial-queue.js';
+import type { SimulatorConfig } from './signal-tower-config.js';
 
-// "timeout": the device stays silent, "error": it answers every command with an error.
-export type FailureMode = 'none' | 'timeout' | 'error';
-
-export interface SimulatorOptions {
-  failure?: FailureMode;
-  failureRate?: number;
-  latencyMs?: number;
-  echo?: boolean;
-}
+export type FailureMode = SimulatorConfig['failure'];
+export type SimulatorOptions = Partial<SimulatorConfig>;
 
 const ERROR_REPLY = 'Command Error';
 
@@ -28,20 +22,6 @@ export class DeviceSimulator implements SerialLine {
     this.echo = options.echo ?? false;
   }
 
-  static fromEnv(env: NodeJS.ProcessEnv = process.env): DeviceSimulator {
-    const failure = env.SIMULATOR_FAILURE ?? 'none';
-    if (!['none', 'timeout', 'error'].includes(failure)) {
-      throw new Error(
-        `SIMULATOR_FAILURE must be none, timeout or error, got "${failure}"`,
-      );
-    }
-    return new DeviceSimulator({
-      failure: failure as FailureMode,
-      failureRate: Number(env.SIMULATOR_FAILURE_RATE ?? 1),
-      latencyMs: Number(env.SIMULATOR_LATENCY_MS ?? 0),
-      echo: env.SIMULATOR_ECHO === 'true',
-    });
-  }
 
   onLine(listener: (line: string) => void): void {
     this.listeners.push(listener);

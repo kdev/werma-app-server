@@ -1,6 +1,8 @@
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
 import { StandardSchemaValidationPipe } from '@nestjs/common';
+import type { AppConfig } from './config/configuration.js';
 import { setupOpenApi } from './openapi.js';
 
 async function bootstrap() {
@@ -8,6 +10,7 @@ async function bootstrap() {
   app.useGlobalPipes(new StandardSchemaValidationPipe());
   app.enableShutdownHooks(undefined, { useProcessExit: true });
   setupOpenApi(app);
-  await app.listen(process.env.PORT ?? 3000);
+  const config = app.get<ConfigService<AppConfig, true>>(ConfigService);
+  await app.listen(config.get('server.port', { infer: true }));
 }
 await bootstrap();

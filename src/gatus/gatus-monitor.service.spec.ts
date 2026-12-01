@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { parseConfiguration } from '../config/configuration.js';
 import { DeviceSimulator } from '../signal-tower/device-simulator.js';
 import { SerialQueue } from '../signal-tower/serial-queue.js';
 import { SignalTowerService } from '../signal-tower/signal-tower.service.js';
@@ -29,7 +30,10 @@ describe('GatusMonitorService', () => {
   let monitor: GatusMonitorService;
 
   beforeEach(() => {
-    signalTower = new SignalTowerService(new SerialQueue(new DeviceSimulator()));
+    signalTower = new SignalTowerService(
+      new SerialQueue(new DeviceSimulator()),
+      new ConfigService(parseConfiguration('')),
+    );
     counts = { a: { up: 3, total: 4 }, b: { up: 4, total: 4 } };
     fetchCount = vi.fn<GatusFetch>(({ name }) => {
       const count = counts[name];

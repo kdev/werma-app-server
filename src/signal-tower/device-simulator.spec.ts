@@ -71,19 +71,4 @@ describe('DeviceSimulator', () => {
     random.mockRestore();
   });
 
-  it('is configured from the environment', () => {
-    const simulator = DeviceSimulator.fromEnv({
-      SIMULATOR_FAILURE: 'timeout',
-      SIMULATOR_FAILURE_RATE: '0.25',
-      SIMULATOR_LATENCY_MS: '100',
-      SIMULATOR_ECHO: 'true',
-    });
-    expect(simulator).toMatchObject({
-      failure: 'timeout',
-      failureRate: 0.25,
-      latencyMs: 100,
-      echo: true,
-    });
-    expect(() => DeviceSimulator.fromEnv({ SIMULATOR_FAILURE: 'x' })).toThrow();
-  });
 });

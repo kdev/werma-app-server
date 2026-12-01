@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { GatusConfigSchema } from '../gatus/gatus-config.js';
+import { SignalTowerConfigSchema } from '../signal-tower/signal-tower-config.js';
 
-// Shape of config.yaml. Every section is optional; a missing section turns its feature off.
 export const AppConfigSchema = z.strictObject({
+  server: z.strictObject({ port: z.int().min(0).max(65535).default(3000) }).prefault({}),
+  signalTower: SignalTowerConfigSchema.prefault({}),
   gatus: GatusConfigSchema.optional(),
 });
 export type AppConfig = z.infer<typeof AppConfigSchema>;
@@ -46,7 +48,7 @@ export const loadConfiguration = (path = configFile(), env = process.env): AppCo
   try {
     text = readFileSync(path, 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return parseConfiguration('', env);
     throw error;
   }
   return parseConfiguration(text, env);

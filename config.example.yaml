@@ -1,4 +1,16 @@
-# Every section is optional.
+# Every section is optional
+server:
+  port: 3000
+
+signalTower:
+  serialPort: COM5             # z.B. /dev/ttyUSB0, or "simulator"
+  pollIntervalSeconds: 5       # how often the real lamp state is pulled from the lamp
+  simulator:                   # only used with serialPort: simulator
+    failure: none              # none | timeout | error
+    failureRate: 1             # 0..1, share of commands that fail
+    latencyMs: 0
+    echo: false
+
 gatus:
   pollIntervalSeconds: 30      # how often all instances are asked
   requestTimeoutSeconds: 5     # per instance
